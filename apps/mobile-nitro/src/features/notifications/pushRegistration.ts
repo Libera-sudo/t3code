@@ -17,7 +17,7 @@ import { m } from "../../i18n/messages.ts";
 import { onAppStateChange } from "../../platform/deviceSignals.ts";
 import { t3Platform } from "../../platform/native.ts";
 import { markStartupPhase } from "../../platform/startupTrace.ts";
-import { readPreferences } from "../../state/preferences.ts";
+import { loadPreferences, readPreferences } from "../../state/preferences.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { serverEnvironment } from "../../state/server.ts";
 import {
@@ -136,7 +136,11 @@ async function registerOnce(overrideLiveActivities?: boolean): Promise<void> {
   const current = session;
   const expected = generation;
   if (current === null) return;
+  // Sign-in can start this before App reads the saved preferences.
+  await loadPreferences();
+  if (expected !== generation) return;
   const liveActivitiesEnabled = overrideLiveActivities ?? isLiveActivitiesEnabled();
+  const notifyOnCompletion = readPreferences().notificationsOnlyWhenNeeded !== true;
   const build = t3Platform().getAppBuild();
   const isAndroid = build.apsEnvironment === "";
   const deviceId = loadOrCreateDeviceId();
@@ -173,7 +177,7 @@ async function registerOnce(overrideLiveActivities?: boolean): Promise<void> {
           notificationsEnabled: permission === "granted",
           notifyOnApproval: true,
           notifyOnInput: true,
-          notifyOnCompletion: true,
+          notifyOnCompletion,
           notifyOnFailure: true,
         },
       }
@@ -192,7 +196,7 @@ async function registerOnce(overrideLiveActivities?: boolean): Promise<void> {
           notificationsEnabled: permission === "granted",
           notifyOnApproval: true,
           notifyOnInput: true,
-          notifyOnCompletion: true,
+          notifyOnCompletion,
           notifyOnFailure: true,
         },
       };
