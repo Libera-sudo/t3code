@@ -33,6 +33,7 @@ import {
   voiceRouteAtom,
   voiceSpeechStatusAtom,
 } from "./voiceDestination";
+import { subscribeAppActive } from "../../lib/appState";
 import { makePermissionStatusAtom } from "../../lib/permissionStatusAtom";
 import {
   acquireAudioSession,
@@ -78,14 +79,18 @@ const dictationEnabledAtom = Atom.make((get) => {
   const destination = get(voiceGrantAtom)?.destination;
   if (!destination) return true;
   if (destination.kind === "cloud") {
-    const keys = get(cloudVoiceKeysAtom(destination.environmentId));
-    return !AsyncResult.isSuccess(keys) || !!keys.value?.[destination.provider];
+    const keysAtom = cloudVoiceKeysAtom(destination.environmentId);
+    const keys = get(keysAtom);
+    if (!AsyncResult.isSuccess(keys) || keys.value?.[destination.provider]) return true;
+    if (!keys.waiting) get.addFinalizer(subscribeAppActive(() => get.refresh(keysAtom)));
+    return false;
   }
-  const status = AsyncResult.getOrElse(
-    get(voiceSpeechStatusAtom(destination.environmentId)),
-    () => null,
-  );
-  return !status || (status.supported && status.state !== "missing-model");
+  const statusAtom = voiceSpeechStatusAtom(destination.environmentId);
+  const result = get(statusAtom);
+  const status = AsyncResult.getOrElse(result, () => null);
+  if (!status?.supported || status.state !== "missing-model") return status?.supported ?? true;
+  if (!result.waiting) get.addFinalizer(subscribeAppActive(() => get.refresh(statusAtom)));
+  return false;
 });
 
 export const voiceInputAvailableAtom = Atom.make((get) => {
@@ -190,6 +195,11 @@ export const voiceInputAtom = Atom.make((get) => {
     keepAwake: () => keepScreenAwake(`voice-input:${++keepAwakeSequence}`),
   });
   get.subscribe(voiceRouteAtom, () => session.controller.cancel());
+  get.subscribe(voiceInputAvailableAtom, (available) => {
+    if (!available && session.controller.currentState.phase === "preparing") {
+      session.controller.cancel();
+    }
+  });
   get.addFinalizer(() => {
     permission.dispose();
     session.dispose();

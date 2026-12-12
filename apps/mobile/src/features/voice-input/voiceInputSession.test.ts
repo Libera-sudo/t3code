@@ -188,6 +188,32 @@ describe("global voice input", () => {
     },
   );
 
+  it("abandons a prepared recorder when dictation was disabled during startup", async () => {
+    let enabled = true;
+    const releaseRecording = vi.fn(async () => {});
+    const { session, recorder } = createSession({ canStart: () => enabled, releaseRecording });
+    const preparing = Promise.withResolvers<void>();
+    const prepared = Promise.withResolvers<void>();
+    recorder.prepareToRecordAsync.mockImplementationOnce(() => {
+      preparing.resolve();
+      return prepared.promise;
+    });
+    const target = createVoiceInputTarget("first", () => "", vi.fn(), { start: 0, end: 0 });
+    const starting = session.start(target);
+    await preparing.promise;
+    enabled = false;
+    prepared.resolve();
+    await starting;
+    expect(recorder.record).not.toHaveBeenCalled();
+    expect(releaseRecording).toHaveBeenCalledOnce();
+    expect(session.getSnapshot().state.phase).toBe("idle");
+
+    enabled = true;
+    await session.start(target);
+    expect(recorder.record).toHaveBeenCalledOnce();
+    await session.controller.stop();
+  });
+
   it("can stop while disabled but only records again after re-enabling dictation", async () => {
     let enabled = true;
     const { session, recorder, prepare } = createSession({ canStart: () => enabled });

@@ -165,6 +165,7 @@ class GlobalVoiceSession {
   private readonly listeners = new Set<() => void>();
   private meteringTimer: ReturnType<typeof setInterval> | null = null;
   private unsubscribeRoute: (() => void) | null = null;
+  private unsubscribeDictation: (() => void) | null = null;
   private unsubscribeAppState: (() => void) | null = null;
   private readonly recorder: VoiceRecorder & { uri: string | null } = {
     uri: null,
@@ -260,6 +261,9 @@ class GlobalVoiceSession {
     this.unsubscribeRoute = appAtomRegistry.subscribe(voiceRouteAtom, () => {
       this.controller?.cancel();
     });
+    this.unsubscribeDictation = appAtomRegistry.subscribe(dictationEnabledAtom, (enabled) => {
+      if (!enabled && this.controller?.currentState.phase === "preparing") this.controller.cancel();
+    });
     this.unsubscribeAppState = onAppStateChange((state) => {
       if (state === "background") {
         void this.controller?.appMovedToBackground();
@@ -268,6 +272,7 @@ class GlobalVoiceSession {
     this.controller = new VoiceInputController({
       resolve: mNow,
       recorder: this.recorder,
+      canStart: () => appAtomRegistry.get(dictationEnabledAtom),
       getTranscriber: () => {
         const route = appAtomRegistry.get(voiceRouteAtom);
         if (route !== null) return route.transcriber;
@@ -389,6 +394,8 @@ class GlobalVoiceSession {
   dispose(): void {
     this.unsubscribeRoute?.();
     this.unsubscribeRoute = null;
+    this.unsubscribeDictation?.();
+    this.unsubscribeDictation = null;
     this.unsubscribeAppState?.();
     this.unsubscribeAppState = null;
     this.stopRecordingActivity();
